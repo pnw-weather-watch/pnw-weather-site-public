@@ -338,6 +338,33 @@ def _patch_models(M):
         TM.MODELS["ifs9"] = dict(TM.MODELS["ifs"], site="ECMWF 9 km", res="0.1\u00b0",
                                  url={"sfc": E9 + "ifs/0p1/oper/{d}{h:02d}0000-{s}h-oper-fc-sfc", "pl": E9 + "ifs/0p1/oper/{d}{h:02d}0000-{s}h-oper-fc-pl"})
     if "ifs9" not in M.MODELS: M.MODELS["ifs9"] = dict(M.MODELS["ifs"], site="ECMWF 9 km", res="0.1\u00b0")
+    _aws_fallback(TM)
+
+AWS_E = "https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com/"
+_AWS = {"bad_until": 0.0}
+def _aws_fallback(TM):
+    """12-04: the AWS mirror answered every GET with 503 SlowDown ("Please reduce your request rate") for 12+ h, from the GitHub runners and
+    the box alike, so ifs9 stalled (every probe failed after temp_maps._get's 4 retries, ~3 min per turn, "more work left: none") while
+    data.ecmwf.int served the same files (same path under /forecasts/). One try on the mirror; on a 5xx / network failure use the
+    portal for the next 10 min (no retry delays), then try the mirror again. 404 (not out yet) is passed through unchanged."""
+    if getattr(TM, "_aws_fb", False): return
+    import urllib.request, urllib.error
+    orig = TM._get
+    def _get(url, rng=None):
+        if not url.startswith(AWS_E): return orig(url, rng)
+        alt = "https://data.ecmwf.int/forecasts/" + url[len(AWS_E):]
+        if time.time() >= _AWS["bad_until"]:
+            h = {"User-Agent": "wx-models (personal, not scheduled)"}
+            if rng: h["Range"] = "bytes=%d-%d" % rng
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=120) as r: return r.read()
+            except urllib.error.HTTPError as e:
+                if e.code < 500: raise
+            except (urllib.error.URLError, TimeoutError, ConnectionError): pass
+            _AWS["bad_until"] = time.time() + 600
+            print("ifs9: AWS mirror unavailable; using data.ecmwf.int for 10 min", flush=True)
+        return orig(alt, rng)
+    TM._get = _get; TM._aws_fb = True
 
 def _f(key, conv): return lambda R, m: conv(np.asarray(R.f(key)[2], float))
 def _raw(key, conv):
