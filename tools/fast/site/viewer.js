@@ -72,7 +72,11 @@ function fitPhone() {   // phones: map as large as fits between the menus and th
     const wr = $("wrap");
     if (wr && LW && LH && !document.body.classList.contains("phone")) {
       const cs = getComputedStyle(wr), padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight), padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
-      const availW = wr.clientWidth - padX, availH = wr.clientHeight - padY;
+      // 12-04 (audit): compare frames (body.embed, not slim) have an auto-height #wrap, so its current height is the map's own height:
+      // sizing from it kept the 300x150 first-paint canvas size forever (maps ~266x150 px in compare). Use the frame height, as the phone branch does.
+      const emb = document.body.classList.contains("embed") && !document.body.classList.contains("cslim");
+      const vhE = window.visualViewport ? visualViewport.height : innerHeight;
+      const availW = wr.clientWidth - padX, availH = emb ? vhE - 2 - padY : wr.clientHeight - padY;
       if (availW > 40 && availH > 40) {
         const k = Math.min(availW / LW, availH / LH);
         cv.style.width = Math.floor(LW * k) + "px"; cv.style.height = Math.floor(LH * k) + "px"; schedSharp(); return;
